@@ -1,7 +1,7 @@
 name: WalkWell release checks
 on:
   push:
-    branches: [main, qa/walkwell-release-check]
+    branches: [main, qa/walkwell-release-check, fix/gps-motion-step-fusion]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -52,7 +52,33 @@ jobs:
             await page.waitForFunction(() => document.querySelector('#walkState').textContent === 'Walk in progress', null, {timeout:10000});
             if (await page.locator('#startBtn').isEnabled()) throw new Error('Start button should disable while tracking');
             if (errors.length) throw new Error('Browser JavaScript errors: '+errors.join(' | '));
-            console.log('PASS: app loads, map initializes, Start responds, tracking state updates, no page errors');
+            // Separate motion test: phone shaking alone must not count; a GPS-confirmed walking segment must.
+            const stepPage = await context.newPage();
+            stepPage.on('pageerror', e => errors.push(e.message));
+            await stepPage.goto('http://127.0.0.1:4173/', {waitUntil:'networkidle',timeout:60000});
+            await stepPage.evaluate(() => {
+              Object.defineProperty(window, 'DeviceMotionEvent', { configurable:true, value:Object.assign(function(){}, {requestPermission:()=>Promise.resolve('granted')}) });
+              Object.defineProperty(navigator, 'geolocation', { configurable:true, value:{watchPosition:success=>{window.__gpsSuccess=success;return 7;},clearWatch:()=>{}} });
+            });
+            await stepPage.locator('#startBtn').click();
+            await stepPage.waitForFunction(() => document.querySelector('#gpsPill').textContent === 'GPS + MOTION', null, {timeout:5000});
+            const pulse = async z => stepPage.evaluate(value => {
+              const e = new Event('devicemotion');
+              Object.defineProperty(e,'acceleration',{value:{x:0,y:0,z:value}});
+              window.dispatchEvent(e);
+            }, z);
+            await pulse(0);
+            for (let i=0;i<5;i++){ await pulse(3); await pulse(0); await stepPage.waitForTimeout(350); }
+            if ((await stepPage.locator('#steps').textContent()).trim() !== '0') throw new Error('Phone shaking counted steps without GPS movement');
+            const firstFix = {coords:{latitude:23.0225,longitude:72.5714,accuracy:5}};
+            const walkingFix = {coords:{latitude:23.0225756,longitude:72.5714,accuracy:5}};
+            await stepPage.evaluate(p => window.__gpsSuccess(p), firstFix);
+            await stepPage.waitForTimeout(7000);
+            await stepPage.evaluate(p => window.__gpsSuccess(p), walkingFix);
+            await pulse(0); await pulse(3);
+            await stepPage.waitForFunction(() => document.querySelector('#steps').textContent.trim() !== '0', null, {timeout:3000});
+            if (errors.length) throw new Error('Browser JavaScript errors: '+errors.join(' | '));
+            console.log('PASS: app loads, map initializes, Start responds, hanging permission does not block GPS, shaking alone counts zero, GPS-confirmed motion counts');
             await browser.close(); server.close();
           })().catch(e => { console.error(e); server.close(); process.exit(1); });
           NODE
