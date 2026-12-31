@@ -1,7 +1,7 @@
 name: WalkWell release checks
 on:
   push:
-    branches: [main, qa/walkwell-release-check]
+    branches: [main, qa/walkwell-release-check, fix/gps-motion-step-fusion]
   pull_request:
     branches: [main]
   workflow_dispatch:
