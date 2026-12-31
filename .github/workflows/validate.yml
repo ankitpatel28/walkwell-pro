@@ -1,0 +1,58 @@
+name: WalkWell release checks
+on:
+  push:
+    branches: [main, qa/walkwell-release-check]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  syntax-and-browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: node --check app.js
+      - name: Install browser test tools
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Test app startup, button, and map
+        run: |
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          const http = require('http');
+          const fs = require('fs');
+          const path = require('path');
+          const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+          const server = http.createServer((req,res) => {
+            const file = path.join(process.cwd(), decodeURIComponent(new URL(req.url,'http://localhost').pathname));
+            const target = fs.existsSync(file) && fs.statSync(file).isDirectory() ? path.join(file,'index.html') : file;
+            if (!target.startsWith(process.cwd()) || !fs.existsSync(target)) { res.writeHead(404); return res.end('Not found'); }
+            res.setHeader('Content-Type', mime[path.extname(target)] || 'application/octet-stream');
+            fs.createReadStream(target).pipe(res);
+          });
+          (async () => {
+            await new Promise(resolve => server.listen(4173,'127.0.0.1',resolve));
+            const browser = await chromium.launch({headless:true});
+            const context = await browser.newContext({permissions:['geolocation'],geolocation:{latitude:23.0225,longitude:72.5714,accuracy:8}});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(e.message));
+            await page.goto('http://127.0.0.1:4173/', {waitUntil:'networkidle',timeout:60000});
+            if (!(await page.locator('#startBtn').isVisible())) throw new Error('Start button not visible');
+            if (await page.locator('#startBtn').isDisabled()) throw new Error('Start button disabled on initial load');
+            await page.waitForFunction(() => !!window.L, null, {timeout:30000});
+            await page.waitForFunction(() => document.querySelector('#map').classList.contains('leaflet-container'), null, {timeout:10000});
+            await page.evaluate(() => { Object.defineProperty(window, 'DeviceMotionEvent', { configurable: true, value: Object.assign(function(){}, { requestPermission: () => new Promise(() => {}) }) }); });
+            await page.locator('#startBtn').click();
+            await page.waitForFunction(() => document.querySelector('#walkState').textContent === 'Walk in progress', null, {timeout:10000});
+            if (await page.locator('#startBtn').isEnabled()) throw new Error('Start button should disable while tracking');
+            if (errors.length) throw new Error('Browser JavaScript errors: '+errors.join(' | '));
+            console.log('PASS: app loads, map initializes, Start responds, tracking state updates, no page errors');
+            await browser.close(); server.close();
+          })().catch(e => { console.error(e); server.close(); process.exit(1); });
+          NODE
