@@ -1,0 +1,1 @@
+{"name":"WalkWell Pro — Walking Tracker","short_name":"WalkWell Pro","description":"GPS walking tracker with route map, pace, distance and walk history.","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#f5f8f5","theme_color":"#123d32","icons":[{"src":"./icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
