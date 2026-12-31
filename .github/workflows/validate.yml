@@ -47,7 +47,8 @@ jobs:
             if (await page.locator('#startBtn').isDisabled()) throw new Error('Start button disabled on initial load');
             await page.waitForFunction(() => !!window.L, null, {timeout:30000});
             await page.waitForFunction(() => document.querySelector('#map').classList.contains('leaflet-container'), null, {timeout:10000});
-            await page.evaluate(() => { Object.defineProperty(window, 'DeviceMotionEvent', { configurable: true, value: Object.assign(function(){}, { requestPermission: () => new Promise(() => {}) }) }); });\n            await page.locator('#startBtn').click();
+            await page.evaluate(() => { Object.defineProperty(window, 'DeviceMotionEvent', { configurable: true, value: Object.assign(function(){}, { requestPermission: () => new Promise(() => {}) }) }); });
+            await page.locator('#startBtn').click();
             await page.waitForFunction(() => document.querySelector('#walkState').textContent === 'Walk in progress', null, {timeout:10000});
             if (await page.locator('#startBtn').isEnabled()) throw new Error('Start button should disable while tracking');
             if (errors.length) throw new Error('Browser JavaScript errors: '+errors.join(' | '));
