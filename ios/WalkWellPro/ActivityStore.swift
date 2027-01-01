@@ -69,7 +69,7 @@ final class ActivityStore: NSObject, ObservableObject, CLLocationManagerDelegate
               let steps = HKObjectType.quantityType(forIdentifier: .stepCount),
               let distance = HKObjectType.quantityType(forIdentifier: .distanceWalkingRunning) else { return }
         healthStore.requestAuthorization(toShare: [], read: [steps, distance]) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.refreshToday() }
+            self?.refreshTodayFromHealthKit()
         }
     }
 
@@ -78,8 +78,7 @@ final class ActivityStore: NSObject, ObservableObject, CLLocationManagerDelegate
             status = "Pedometer unavailable on this iPhone"
             return
         }
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: Date())
+        let start = Calendar.current.startOfDay(for: Date())
         pedometer.queryPedometerData(from: start, to: Date()) { [weak self] data, error in
             DispatchQueue.main.async {
                 guard let self, let data, error == nil else { return }
@@ -87,6 +86,25 @@ final class ActivityStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.todayDistance = data.distance?.doubleValue ?? 0
             }
         }
+        refreshTodayFromHealthKit()
+    }
+
+    private func refreshTodayFromHealthKit() {
+        guard HKHealthStore.isHealthDataAvailable(),
+              let stepsType = HKObjectType.quantityType(forIdentifier: .stepCount),
+              let distanceType = HKObjectType.quantityType(forIdentifier: .distanceWalkingRunning) else { return }
+        let start = Calendar.current.startOfDay(for: Date())
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let stepsQuery = HKStatisticsQuery(quantityType: stepsType, quantitySamplePredicate: predicate, options: .cumulativeSum) { [weak self] _, statistics, _ in
+            let count = statistics?.sumQuantity()?.doubleValue(for: .count()) ?? 0
+            DispatchQueue.main.async { self?.todaySteps = Int(count) }
+        }
+        let distanceQuery = HKStatisticsQuery(quantityType: distanceType, quantitySamplePredicate: predicate, options: .cumulativeSum) { [weak self] _, statistics, _ in
+            let meters = statistics?.sumQuantity()?.doubleValue(for: .meter()) ?? 0
+            DispatchQueue.main.async { self?.todayDistance = meters }
+        }
+        healthStore.execute(stepsQuery)
+        healthStore.execute(distanceQuery)
     }
 
     func startWorkout() {
